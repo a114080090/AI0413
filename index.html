@@ -1,0 +1,673 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>色彩感知專家 | Google Sheets 版</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;800&family=Noto+Sans+TC:wght@400;700;900&display=swap');
+        
+        :root {
+            --primary: #6366f1;
+            --bg-dark: #0f172a;
+        }
+
+        body {
+            font-family: 'Plus Jakarta Sans', 'Noto Sans TC', sans-serif;
+            background-color: var(--bg-dark);
+            color: #f8fafc;
+            overflow: hidden;
+            touch-action: manipulation;
+        }
+
+        .glass-card {
+            background: rgba(30, 41, 59, 0.7);
+            backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        .color-grid {
+            display: grid;
+            gap: 8px;
+            width: 100%;
+            max-width: 450px;
+            aspect-ratio: 1 / 1;
+            margin: 0 auto;
+        }
+
+        .color-box {
+            cursor: pointer;
+            border-radius: 12px;
+            transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+            border: 2px solid transparent;
+        }
+
+        .color-box:hover {
+            transform: scale(1.02);
+            border-color: rgba(255, 255, 255, 0.2);
+        }
+
+        .timer-bar {
+            height: 6px;
+            transition: width 0.1s linear, background-color 0.5s;
+        }
+
+        .shake {
+            animation: shake 0.4s cubic-bezier(.36,.07,.19,.97) both;
+        }
+
+        @keyframes shake {
+            10%, 90% { transform: translate3d(-1px, 0, 0); }
+            20%, 80% { transform: translate3d(2px, 0, 0); }
+            30%, 50%, 70% { transform: translate3d(-4px, 0, 0); }
+            40%, 60% { transform: translate3d(4px, 0, 0); }
+        }
+
+        /* 鼓勵文字動畫 */
+        @keyframes floatUpFade {
+            0% { transform: translateY(20px) scale(0.8); opacity: 0; }
+            20% { transform: translateY(0) scale(1.1); opacity: 1; }
+            80% { transform: translateY(-15px) scale(1); opacity: 1; }
+            100% { transform: translateY(-30px) scale(0.9); opacity: 0; }
+        }
+
+        .encouragement-text {
+            position: absolute;
+            width: 100%;
+            text-align: center;
+            top: -40px;
+            pointer-events: none;
+            font-weight: 900;
+            font-size: 1.5rem;
+            color: #818cf8;
+            text-shadow: 0 0 15px rgba(99, 102, 241, 0.6);
+            z-index: 60;
+            animation: floatUpFade 1.2s ease-out forwards;
+        }
+
+        .btn-primary {
+            background: linear-gradient(135deg, #6366f1 0%, #4f46e5 100%);
+            transition: all 0.3s;
+        }
+        .btn-primary:hover {
+            box-shadow: 0 0 20px rgba(99, 102, 241, 0.4);
+            transform: translateY(-2px);
+        }
+
+        /* 隱藏滾動條 */
+        ::-webkit-scrollbar { display: none; }
+        
+        .loading-spinner {
+            border-top-color: transparent;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col items-center justify-center p-4">
+
+    <!-- 頂部訊息 -->
+    <div id="toast" class="fixed top-8 left-1/2 -translate-x-1/2 px-6 py-3 rounded-2xl bg-white text-slate-900 font-bold shadow-2xl transition-all duration-300 z-[100] opacity-0 -translate-y-4 pointer-events-none">
+        <span id="toast-msg"></span>
+    </div>
+
+    <!-- 雲端連線中遮罩 -->
+    <div id="global-loading" class="hidden fixed inset-0 bg-slate-900/80 z-[200] flex flex-col items-center justify-center backdrop-blur-sm">
+        <div class="w-12 h-12 border-4 border-indigo-500 rounded-full animate-spin loading-spinner"></div>
+        <p id="loading-msg" data-i18n="loading" class="mt-4 text-indigo-300 font-bold tracking-wider">連線至試算表中...</p>
+        <p id="loading-sub" data-i18n="loadingSub" class="mt-2 text-indigo-400/70 text-xs">Google 服務約需 1~3 秒，請稍候</p>
+    </div>
+
+    <!-- 語言切換選單 (左上角) -->
+    <div class="fixed top-8 left-8 z-50 group">
+        <button class="w-12 h-12 glass-card rounded-full flex items-center justify-center text-indigo-400 hover:text-white transition relative">
+            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3.055 11H5a2 2 0 012 2v1a2 2 0 002 2 2 2 0 012 2v2.945M8 3.935V5.5A2.5 2.5 0 0010.5 8h.5a2 2 0 012 2 2 2 0 104 0 2 2 0 012-2h1.064M15 20.488V18a2 2 0 012-2h3.064M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+        </button>
+        <div class="absolute left-0 mt-2 w-32 glass-card rounded-xl overflow-hidden opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-300 transform origin-top-left scale-95 group-hover:scale-100">
+            <button class="w-full text-left px-4 py-2 text-sm text-slate-300 hover:bg-slate-800 hover:text-white" onclick="setLanguage('zh-TW')">繁體中文</button>
+            <button class="w-full text-left px-4 py-2 text-sm text-slate-300 hover:bg-slate-800 hover:text-white" onclick="setLanguage('en')">English</button>
+            <button class="w-full text-left px-4 py-2 text-sm text-slate-300 hover:bg-slate-800 hover:text-white" onclick="setLanguage('ja')">日本語</button>
+        </div>
+    </div>
+
+    <!-- 音效切換 -->
+    <button id="sound-toggle" class="fixed top-8 right-8 z-50 w-12 h-12 glass-card rounded-full flex items-center justify-center text-indigo-400 hover:text-white transition">
+        <svg id="sound-on-icon" class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.536 8.464a5 5 0 010 7.072m2.828-9.9a9 9 0 010 12.728M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z"></path></svg>
+        <svg id="sound-off-icon" class="w-6 h-6 hidden" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15zM17 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2"></path></svg>
+    </button>
+
+    <!-- 遊戲容器 -->
+    <div class="w-full max-w-[360px] relative">
+        
+        <!-- 1. 登入/註冊畫面 -->
+        <div id="auth-screen" class="glass-card rounded-[2rem] p-8 shadow-2xl transition-all duration-500">
+            <div class="text-center mb-6">
+                <div class="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-indigo-600/20 mb-4 border border-indigo-500/30">
+                    <svg class="w-7 h-7 text-indigo-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M7 21a4 4 0 01-4-4V5a2 2 0 012-2h4a2 2 0 012 2v12a4 4 0 01-4 4zm0 0h12a2 2 0 002-2v-4a2 2 0 00-2-2h-2.343M11 7.343l1.657-1.657a2 2 0 012.828 0l2.829 2.829a2 2 0 010 2.828l-8.486 8.485M7 17h.01"></path></svg>
+                </div>
+                <h1 class="text-3xl font-black tracking-tight text-white mb-1" data-i18n="title">色彩專家</h1>
+            </div>
+
+            <div class="space-y-3.5">
+                <div class="space-y-1">
+                    <label class="text-[10px] font-bold text-slate-500 uppercase ml-2 tracking-wider" data-i18n="userCodeLabel">使用者代碼</label>
+                    <input type="text" id="user-code" class="w-full bg-slate-800/50 border border-slate-700 text-white px-4 py-2.5 rounded-xl focus:ring-2 focus:ring-indigo-500 outline-none transition text-sm" placeholder="輸入代碼" data-i18n-placeholder="userCodePlaceholder">
+                </div>
+                <div class="space-y-1">
+                    <label class="text-[10px] font-bold text-slate-500 uppercase ml-2 tracking-wider" data-i18n="passwordLabel">登入密碼</label>
+                    <input type="password" id="password" class="w-full bg-slate-800/50 border border-slate-700 text-white px-4 py-2.5 rounded-xl focus:ring-2 focus:ring-indigo-500 outline-none transition text-sm" placeholder="輸入密碼" data-i18n-placeholder="passwordPlaceholder">
+                </div>
+                
+                <div class="flex gap-2.5 pt-3">
+                    <button id="register-btn" class="flex-1 border border-slate-700 hover:bg-slate-800 text-slate-300 font-bold py-3 rounded-xl transition active:scale-95 text-[11px]" data-i18n="registerBtn">
+                        註冊帳號
+                    </button>
+                    <button id="login-btn" class="flex-[1.5] btn-primary text-white font-extrabold py-3 rounded-xl text-sm shadow-lg active:scale-95" data-i18n="loginBtn">
+                        登入挑戰
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- 2. 遊戲大廳 -->
+        <div id="lobby-screen" class="hidden glass-card rounded-[2rem] p-8 text-center transition-all">
+            <h2 class="text-xs font-bold text-indigo-400 uppercase tracking-widest mb-1" data-i18n="welcomeBack">歡迎回來</h2>
+            <p class="text-2xl font-black text-white mb-8"><span id="display-name"></span></p>
+            
+            <div class="grid grid-cols-2 gap-3 mb-8">
+                <div class="bg-slate-800/50 rounded-2xl p-4 border border-slate-700">
+                    <p class="text-[10px] font-bold text-slate-500 uppercase mb-1" data-i18n="sheetRecord">最高紀錄</p>
+                    <p id="high-score" class="text-2xl font-black text-indigo-400">0</p>
+                </div>
+                <div class="bg-slate-800/50 rounded-2xl p-4 border border-slate-700">
+                    <p class="text-[10px] font-bold text-slate-500 uppercase mb-1" data-i18n="systemStatus">系統連線</p>
+                    <p class="text-xs font-bold text-emerald-400 mt-1" data-i18n="statusNormal">正常</p>
+                </div>
+            </div>
+
+            <button id="start-game-btn" class="w-full btn-primary text-white font-extrabold py-5 rounded-2xl text-xl shadow-xl transition active:scale-95 mb-4" data-i18n="startGameBtn">
+                開始挑戰
+            </button>
+            <button id="logout-btn" class="text-slate-500 hover:text-white text-xs font-bold transition" data-i18n="logoutBtn">登出帳號</button>
+        </div>
+
+        <!-- 3. 遊戲進行畫面 -->
+        <div id="game-screen" class="hidden flex flex-col h-full relative">
+            <div id="effect-overlay" class="absolute inset-0 pointer-events-none overflow-visible"></div>
+
+            <div class="glass-card rounded-2xl p-4 mb-6 flex justify-between items-end">
+                <div class="flex-1">
+                    <p class="text-[10px] font-black text-slate-500 uppercase" data-i18n="currentScore">目前得分</p>
+                    <p id="current-score" class="text-3xl font-black text-white leading-none">0</p>
+                </div>
+                <div class="flex-1 text-right">
+                    <p id="timer-text" class="text-2xl font-black text-indigo-400 tabular-nums">15.0s</p>
+                </div>
+            </div>
+            
+            <div class="w-full bg-slate-800 rounded-full overflow-hidden mb-6 h-1.5 border border-slate-700/50">
+                <div id="timer-bar" class="timer-bar bg-indigo-500 w-full"></div>
+            </div>
+
+            <div id="grid-container" class="color-grid"></div>
+            <p class="text-center text-slate-500 text-[10px] font-bold uppercase mt-8 tracking-[0.2em]" data-i18n="findDifferent">找出顏色不同的方塊</p>
+        </div>
+
+        <!-- 4. 遊戲結束畫面 -->
+        <div id="gameover-screen" class="hidden glass-card rounded-[2rem] p-8 text-center">
+            <h2 class="text-3xl font-black text-white mb-1" data-i18n="gameOver">挑戰結束</h2>
+            
+            <div class="relative inline-block my-8">
+                <div class="absolute inset-0 bg-indigo-500 blur-3xl opacity-20"></div>
+                <p id="final-score" class="relative text-7xl font-black text-white">0</p>
+                <p id="new-record-tag" class="hidden absolute -top-3 -right-6 bg-indigo-500 text-white text-[9px] px-2 py-0.5 rounded-full font-black animate-bounce" data-i18n="newRecordSynced">新紀錄已同步</p>
+            </div>
+
+            <div class="space-y-3">
+                <button id="restart-btn" class="w-full btn-primary text-white font-extrabold py-4 rounded-xl text-md shadow-xl active:scale-95" data-i18n="retryBtn">
+                    再試一次
+                </button>
+                <button id="back-lobby-btn" class="w-full bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold py-3 rounded-xl transition active:scale-95 text-sm" data-i18n="backLobbyBtn">
+                    回到大廳
+                </button>
+            </div>
+        </div>
+
+    </div>
+
+    <!-- Google Sheets 邏輯區 -->
+    <script>
+        // =========================================================
+        // 您的 Google Apps Script 佈署網址
+        // =========================================================
+        const GAS_URL = "https://script.google.com/macros/s/AKfycbxWTAV-oAUhXTx2vkmmJLaNT1LU9avFNsfRvsGTbefe5NzAII19UuzFl5ED2tviGvVJ/exec"; 
+
+        // --- 多國語言系統 (i18n) ---
+        const i18n = {
+            'zh-TW': {
+                title: "色彩專家",
+                userCodeLabel: "使用者代碼",
+                userCodePlaceholder: "輸入代碼",
+                passwordLabel: "登入密碼",
+                passwordPlaceholder: "輸入密碼",
+                registerBtn: "註冊帳號",
+                loginBtn: "登入挑戰",
+                welcomeBack: "歡迎回來",
+                sheetRecord: "最高紀錄",
+                systemStatus: "系統連線",
+                statusNormal: "正常",
+                startGameBtn: "開始挑戰",
+                logoutBtn: "登出帳號",
+                currentScore: "目前得分",
+                findDifferent: "找出顏色不同的方塊",
+                gameOver: "挑戰結束",
+                newRecordSyncing: "新紀錄！(同步中...)",
+                newRecordSynced: "新紀錄已同步",
+                localRecordOnly: "僅本機紀錄 (同步失敗)",
+                retryBtn: "再試一次",
+                backLobbyBtn: "回到大廳",
+                toastEmpty: "代碼不能為空且密碼至少 4 位",
+                toastLoginReq: "請輸入代碼與密碼",
+                toastLoginSuccess: "登入成功！",
+                toastConnError: "連線失敗，請檢查網址或網路狀態",
+                toastUserExist: "此代碼已被使用",
+                toastPassErr: "密碼錯誤",
+                toastUserNotFound: "使用者不存在",
+                toastRegSuccess: "帳號註冊完成！",
+                loading: "連線至試算表中...",
+                loadingSub: "Google 服務約需 1~3 秒，請稍候",
+                encouragements: ["太棒了！", "做得好！", "眼力驚人！", "神乎其技！", "勢不可擋！", "天才！", "準確！", "完美！"]
+            },
+            'en': {
+                title: "Color Pro",
+                userCodeLabel: "Username",
+                userCodePlaceholder: "Enter code",
+                passwordLabel: "Password",
+                passwordPlaceholder: "Enter password",
+                registerBtn: "Register",
+                loginBtn: "Login to Play",
+                welcomeBack: "Welcome Back",
+                sheetRecord: "High Score",
+                systemStatus: "System",
+                statusNormal: "Online",
+                startGameBtn: "Start Mission",
+                logoutBtn: "Logout",
+                currentScore: "Score",
+                findDifferent: "Locate the different shade",
+                gameOver: "Game Over",
+                newRecordSyncing: "New Record! (Syncing...)",
+                newRecordSynced: "Record Synced",
+                localRecordOnly: "Local Record (Sync Failed)",
+                retryBtn: "Try Again",
+                backLobbyBtn: "Back to Lobby",
+                toastEmpty: "Code & Pass (min 4) required",
+                toastLoginReq: "Enter code and password",
+                toastLoginSuccess: "Login successful!",
+                toastConnError: "Connection failed, check network",
+                toastUserExist: "Code already taken",
+                toastPassErr: "Incorrect password",
+                toastUserNotFound: "User not found",
+                toastRegSuccess: "Registration complete!",
+                loading: "Connecting to Sheets...",
+                loadingSub: "Google services take 1-3s, please wait",
+                encouragements: ["Awesome!", "Great Job!", "Eagle Eye!", "Incredible!", "Unstoppable!", "Genius!", "Accurate!", "Perfect!"]
+            },
+            'ja': {
+                title: "カラープロ",
+                userCodeLabel: "ユーザーID",
+                userCodePlaceholder: "IDを入力",
+                passwordLabel: "パスワード",
+                passwordPlaceholder: "パスワードを入力",
+                registerBtn: "登録",
+                loginBtn: "ログインして開始",
+                welcomeBack: "お帰りなさい",
+                sheetRecord: "最高記録",
+                systemStatus: "システム",
+                statusNormal: "正常",
+                startGameBtn: "ゲームスタート",
+                logoutBtn: "ログアウト",
+                currentScore: "スコア",
+                findDifferent: "違う色のブロックを見つけて",
+                gameOver: "終了",
+                newRecordSyncing: "新記録！(同期中...)",
+                newRecordSynced: "記録を同期しました",
+                localRecordOnly: "ローカル記録 (同期失敗)",
+                retryBtn: "もう一度",
+                backLobbyBtn: "ロビーに戻る",
+                toastEmpty: "IDと4文字以上のパスワードが必要",
+                toastLoginReq: "IDとパスワードを入力してください",
+                toastLoginSuccess: "ログイン成功！",
+                toastConnError: "接続失敗、ネットワークを確認",
+                toastUserExist: "このIDは既に使用されています",
+                toastPassErr: "パスワードが間違っています",
+                toastUserNotFound: "ユーザーが見つかりません",
+                toastRegSuccess: "登録完了！",
+                loading: "スプレッドシートに接続中...",
+                loadingSub: "Googleサービスは1〜3秒かかります",
+                encouragements: ["素晴らしい！", "いいね！", "千里眼！", "神業！", "止まらない！", "天才！", "正確！", "完璧！"]
+            }
+        };
+
+        let currentLang = localStorage.getItem('colorGameLang') || 'zh-TW';
+
+        // 語言切換函式
+        window.setLanguage = function(lang) {
+            currentLang = lang;
+            localStorage.setItem('colorGameLang', lang);
+            const dict = i18n[lang];
+            
+            // 更新文字內容
+            document.querySelectorAll('[data-i18n]').forEach(el => {
+                const key = el.getAttribute('data-i18n');
+                if (dict[key]) el.innerText = dict[key];
+            });
+
+            // 更新 Placeholder
+            document.querySelectorAll('[data-i18n-placeholder]').forEach(el => {
+                const key = el.getAttribute('data-i18n-placeholder');
+                if (dict[key]) el.placeholder = dict[key];
+            });
+        };
+
+        // --- 狀態控制 ---
+        let currentUser = null;
+        let score = 0;
+        let timeLeft = 15;
+        let timerInterval = null;
+        let gameActive = false;
+        let currentLevel = 1;
+        const INITIAL_TIME = 15;
+
+        // --- UI 元件綁定 (修復畫面切換邏輯) ---
+        const screens = {
+            auth: document.getElementById('auth-screen'),
+            lobby: document.getElementById('lobby-screen'),
+            game: document.getElementById('game-screen'),
+            gameover: document.getElementById('gameover-screen')
+        };
+
+        function showScreen(screenId) {
+            // 隱藏所有畫面
+            Object.values(screens).forEach(s => s.classList.add('hidden', 'opacity-0'));
+            // 顯示目標畫面
+            screens[screenId].classList.remove('hidden');
+            setTimeout(() => screens[screenId].classList.remove('opacity-0'), 10);
+        }
+
+        function showToast(message) {
+            const toast = document.getElementById('toast');
+            document.getElementById('toast-msg').innerText = message;
+            toast.classList.remove('opacity-0', '-translate-y-4');
+            toast.classList.add('opacity-100', 'translate-y-0');
+            setTimeout(() => {
+                toast.classList.add('opacity-0', '-translate-y-4');
+                toast.classList.remove('opacity-100', 'translate-y-0');
+            }, 2500);
+        }
+
+        // --- API 通訊功能 (與 Google Sheets 溝通) ---
+        async function callAPI(action, payload, silent = false) {
+            if (!silent) document.getElementById('global-loading').classList.remove('hidden');
+            try {
+                const response = await fetch(GAS_URL, {
+                    method: 'POST',
+                    headers: { "Content-Type": "text/plain;charset=utf-8" },
+                    body: JSON.stringify({ action: action, ...payload })
+                });
+                const result = await response.json();
+                return result;
+            } catch (error) {
+                console.error("API Error:", error);
+                if (!silent) showToast(i18n[currentLang].toastConnError);
+                return { success: false, message: "連線異常" };
+            } finally {
+                if (!silent) document.getElementById('global-loading').classList.add('hidden');
+            }
+        }
+
+        // --- 音效系統 ---
+        let audioCtx = null;
+        let isMuted = false;
+        let bgmNode = null;
+
+        function initAudio() {
+            if (!audioCtx) {
+                audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            }
+        }
+
+        function playSound(freq, type, duration, volume = 0.1, fade = true) {
+            if (isMuted || !audioCtx) return;
+            initAudio();
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.type = type;
+            osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+            gain.gain.setValueAtTime(volume, audioCtx.currentTime);
+            if (fade) gain.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + duration);
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            osc.start();
+            osc.stop(audioCtx.currentTime + duration);
+        }
+
+        const SFX = {
+            correct: () => playSound(880, 'sine', 0.2, 0.1),
+            wrong: () => playSound(150, 'square', 0.3, 0.05),
+            gameOver: () => {
+                if (isMuted) return;
+                playSound(300, 'sawtooth', 0.8, 0.05);
+                setTimeout(() => playSound(200, 'sawtooth', 0.8, 0.05), 150);
+            }
+        };
+
+        function startBGM() {
+            if (isMuted || bgmNode) return;
+            initAudio();
+            const melody = [440, 493, 523, 587, 659, 587, 523, 493];
+            let step = 0;
+            bgmNode = setInterval(() => {
+                if (!gameActive || isMuted) return;
+                playSound(melody[step % melody.length], 'sine', 0.5, 0.02, true);
+                step++;
+            }, 600);
+        }
+
+        function stopBGM() {
+            if (bgmNode) { clearInterval(bgmNode); bgmNode = null; }
+        }
+
+        // --- 鼓勵文字特效 ---
+        function triggerEncouragement() {
+            const MESSAGES = i18n[currentLang].encouragements;
+            const overlay = document.getElementById('effect-overlay');
+            const msg = document.createElement('div');
+            msg.className = 'encouragement-text';
+            msg.innerText = MESSAGES[Math.floor(Math.random() * MESSAGES.length)];
+            overlay.appendChild(msg);
+            setTimeout(() => {
+                if (msg.parentNode) msg.parentNode.removeChild(msg);
+            }, 1200);
+        }
+
+        // --- 註冊與登入邏輯 ---
+        async function registerUser(userCode, password) {
+            if (!userCode || password.length < 4) return showToast(i18n[currentLang].toastEmpty);
+            
+            const res = await callAPI('register', { userCode: userCode, password: password });
+            if (res.success) {
+                showToast(i18n[currentLang].toastRegSuccess);
+            } else {
+                if (res.message.includes('已被註冊')) showToast(i18n[currentLang].toastUserExist);
+                else showToast(res.message);
+            }
+        }
+
+        async function loginUser(userCode, password) {
+            if (!userCode || !password) return showToast(i18n[currentLang].toastLoginReq);
+            
+            const res = await callAPI('login', { userCode: userCode, password: password });
+            
+            if (res.success) {
+                currentUser = res.data;
+                document.getElementById('display-name').innerText = currentUser.userCode;
+                document.getElementById('high-score').innerText = currentUser.highScore;
+                showScreen('lobby');
+                showToast(i18n[currentLang].toastLoginSuccess);
+            } else {
+                if (res.message === '密碼錯誤') showToast(i18n[currentLang].toastPassErr);
+                else if (res.message === '使用者不存在') showToast(i18n[currentLang].toastUserNotFound);
+                else showToast(res.message);
+            }
+        }
+
+        // --- 遊戲邏輯 ---
+        function generateGame() {
+            const container = document.getElementById('grid-container');
+            container.innerHTML = '';
+            
+            let size = 2;
+            if (currentLevel > 2) size = 3;
+            if (currentLevel > 5) size = 4;
+            if (currentLevel > 10) size = 5;
+            if (currentLevel > 18) size = 6;
+            if (currentLevel > 30) size = 7;
+            if (currentLevel > 45) size = 8;
+            if (currentLevel > 65) size = 9;
+
+            container.style.gridTemplateColumns = `repeat(${size}, 1fr)`;
+            
+            const h = Math.floor(Math.random() * 360);
+            const s = Math.floor(Math.random() * 40) + 30;
+            const l = Math.floor(Math.random() * 30) + 35;
+            const diff = Math.max(1.2, 14 - (currentLevel * 0.3));
+            
+            const mainColor = `hsl(${h}, ${s}%, ${l}%)`;
+            const oddColor = `hsl(${h}, ${s}%, ${l + diff}%)`;
+            
+            const total = size * size;
+            const oddIdx = Math.floor(Math.random() * total);
+
+            for (let i = 0; i < total; i++) {
+                const box = document.createElement('div');
+                box.className = 'color-box shadow-lg';
+                box.style.backgroundColor = (i === oddIdx) ? oddColor : mainColor;
+                box.onclick = () => {
+                    if (!gameActive) return;
+                    if (i === oddIdx) {
+                        SFX.correct();
+                        score++;
+                        currentLevel++;
+                        timeLeft = Math.min(INITIAL_TIME, timeLeft + 1.2);
+                        document.getElementById('current-score').innerText = score;
+                        
+                        if (score % 5 === 0 && score > 0) triggerEncouragement();
+                        generateGame();
+                    } else {
+                        SFX.wrong();
+                        timeLeft = Math.max(0, timeLeft - 2.5);
+                        document.getElementById('game-screen').classList.add('shake');
+                        setTimeout(() => document.getElementById('game-screen').classList.remove('shake'), 400);
+                        updateTimerUI();
+                    }
+                };
+                container.appendChild(box);
+            }
+        }
+
+        function updateTimerUI() {
+            const bar = document.getElementById('timer-bar');
+            const text = document.getElementById('timer-text');
+            const percentage = (timeLeft / INITIAL_TIME) * 100;
+            bar.style.width = `${percentage}%`;
+            text.innerText = `${timeLeft.toFixed(1)}s`;
+            if (timeLeft < 5) {
+                bar.classList.replace('bg-indigo-500', 'bg-rose-500');
+                text.classList.replace('text-indigo-400', 'text-rose-500');
+            } else {
+                bar.classList.replace('bg-rose-500', 'bg-indigo-500');
+                text.classList.replace('text-rose-500', 'text-indigo-400');
+            }
+        }
+
+        function startGame() {
+            initAudio();
+            score = 0;
+            currentLevel = 1;
+            timeLeft = INITIAL_TIME;
+            gameActive = true;
+            document.getElementById('current-score').innerText = "0";
+            showScreen('game');
+            generateGame();
+            startBGM();
+            if (timerInterval) clearInterval(timerInterval);
+            timerInterval = setInterval(() => {
+                timeLeft -= 0.1;
+                if (timeLeft <= 0) { timeLeft = 0; endGame(); }
+                updateTimerUI();
+            }, 100);
+        }
+
+        async function endGame() {
+            gameActive = false;
+            clearInterval(timerInterval);
+            stopBGM();
+            SFX.gameOver();
+            document.getElementById('final-score').innerText = score;
+            
+            // 1. 本地立即判斷是否破紀錄 (消除卡頓感，不等待 GAS)
+            if (score > currentUser.highScore) {
+                const newRecordTag = document.getElementById('new-record-tag');
+                newRecordTag.classList.remove('hidden');
+                newRecordTag.innerText = i18n[currentLang].newRecordSyncing; 
+                
+                document.getElementById('high-score').innerText = score;
+                currentUser.highScore = score;
+                
+                // 2. 背景非同步上傳至 Google Sheets
+                callAPI('updateScore', { userCode: currentUser.userCode, score: score }, true).then(res => {
+                    if (res && res.success) {
+                        newRecordTag.innerText = i18n[currentLang].newRecordSynced;
+                    } else {
+                        newRecordTag.innerText = i18n[currentLang].localRecordOnly;
+                    }
+                });
+            } else {
+                document.getElementById('new-record-tag').classList.add('hidden');
+            }
+            
+            showScreen('gameover');
+        }
+
+        // --- 初始化與按鈕綁定 ---
+        window.onload = () => {
+            setLanguage(currentLang); // 初始化時套用儲存的語言
+            
+            document.getElementById('sound-toggle').onclick = () => {
+                isMuted = !isMuted;
+                document.getElementById('sound-on-icon').classList.toggle('hidden', isMuted);
+                document.getElementById('sound-off-icon').classList.toggle('hidden', !isMuted);
+                if (isMuted) stopBGM(); else if (gameActive) startBGM();
+                initAudio();
+            };
+
+            document.getElementById('login-btn').onclick = () => { 
+                loginUser(document.getElementById('user-code').value.trim(), document.getElementById('password').value); 
+            };
+            
+            document.getElementById('register-btn').onclick = () => { 
+                registerUser(document.getElementById('user-code').value.trim(), document.getElementById('password').value); 
+            };
+
+            document.getElementById('start-game-btn').onclick = startGame;
+            document.getElementById('restart-btn').onclick = startGame;
+            document.getElementById('back-lobby-btn').onclick = () => showScreen('lobby');
+            document.getElementById('logout-btn').onclick = () => { 
+                currentUser = null; 
+                document.getElementById('user-code').value = '';
+                document.getElementById('password').value = '';
+                showScreen('auth'); 
+            };
+        };
+    </script>
+</body>
+</html>
